@@ -1,0 +1,84 @@
+
+services:
+  # ── PostgreSQL ──────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: moviedb_postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 7983
+      POSTGRES_DB: moviedb
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/seed:/docker-entrypoint-initdb.d
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - movie-net
+
+  # ── Backend API — порт 8080 ──────────────────────────────────────────────────
+  movie-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: moviedb_api
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: 7983
+      DB_NAME: moviedb
+      DB_SSLMODE: disable
+      PORT: 8080
+      GIN_MODE: release
+      JWT_SECRET: super_strong_jwt_secret_change_in_production
+      ACTIVITY_SERVICE_URL: http://activity-service:8081
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - movie-net
+    restart: unless-stopped
+
+  # ── Activity Microservice — порт 8081 ───────────────────────────────────────
+  activity-service:
+    build:
+      context: ./user-activity-service
+      dockerfile: Dockerfile
+    container_name: moviedb_activity
+    environment:
+      PORT: 8081
+    ports:
+      - "8081:8081"
+    networks:
+      - movie-net
+    restart: unless-stopped
+
+  # ── Frontend (Vite build + Nginx) — порт 3000 ───────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: moviedb_frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - movie-api
+    networks:
+      - movie-net
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+
+networks:
+  movie-net:
+    driver: bridge
